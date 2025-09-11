@@ -77,7 +77,7 @@ std::array<double, 6> CalcTimes::calcPrayerTimes(const QDate& date, const double
 	const double Fajr_Arc = radToDeg(acos((sin(degToRad(fajrTwilight)) - sin(degToRad(Dec)) * sin(degToRad(latitude))) / (cos(degToRad(Dec)) * cos(degToRad(latitude)))));	// 0) Fajr Time
     vakitler[0] = zuhrTime - (Fajr_Arc / 15);
 
-	// https://vakithesaplama.diyanet.gov.tr/temkin.php // imsak ve yatsıda temkin yok
+    // https://vakithesaplama.diyanet.gov.tr/temkin.php // imsak ve yatsida temkin yok
 	vakitler[1] += Temkin::sunRise / 60.0;
 	vakitler[2] = Temkin::zuhr / 60.0 + zuhrTime;
 	vakitler[3] += Temkin::asr / 60.0;

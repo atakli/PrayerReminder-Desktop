@@ -2,14 +2,15 @@ QT += network widgets           # network kullanmiyo olmaliyim sanki artik. o is
 
 #QMAKE_CXXFLAGS_WARN_ON += -O3
 QMAKE_CXXFLAGS_RELEASE -= -O2
-QMAKE_CXXFLAGS += -O3
 
 unix{
     QMAKE_CXXFLAGS += -std=c++2a
+    QMAKE_CXXFLAGS += -O3
 }
 win32{
 #    QMAKE_CXXFLAGS_WARN_ON += /std:c++latest
     CONFIG += c++2b
+    QMAKE_CXXFLAGS += /O2
 }
 
 HEADERS       = window.h \

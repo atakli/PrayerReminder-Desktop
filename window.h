@@ -61,7 +61,6 @@ private:
     void createTrayIcon();
     void on_infoButtonClicked();
 
-
     QElapsedTimer timer;
 
 	QAction *emailAction;

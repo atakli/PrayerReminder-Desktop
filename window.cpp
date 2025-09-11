@@ -24,17 +24,16 @@ extern QString exePath;
 
 const char* appName = "Namaz Vakti Hatırlatıcı";
 
-static QString readFile(const QString& fileName, QIODevice::OpenModeFlag flag = QIODevice::ReadOnly)
+template <typename T>   // sirf tatbik etmis olmak icin universal reference yaptim
+static QString readFile(T&& fileName, QIODevice::OpenModeFlag flag = QIODevice::ReadOnly)
 {
     QFile file(fileName);
     if (!file.open(flag | QIODevice::Text))
     {
-        qDebug() << "cannot read " << fileName;
+        qCritical() << "cannot read " << fileName;
         return "";							// TODO: buraya girerse ne olcak?
     }
-    QString text = file.readAll();
-    file.close();
-    return text;
+    return file.readAll();
 }
 
 QString evkatOnlinePath = "evkatOnline.json";
@@ -74,7 +73,7 @@ Window::Window(QWidget* parent) : QWidget(parent), ui(std::make_shared<Ui::Windo
 	connect(ui->sehir, SIGNAL(currentIndexChanged(int)), SLOT(fillTown(int)));
     connect(ui->ilce, SIGNAL(currentIndexChanged(int)), SLOT(executeIlceKodu(int)));
     connect(ui->quitButton, &QAbstractButton::clicked, []{exit(EXIT_SUCCESS);});
-    connect(ui->updateButton, &QAbstractButton::clicked, [this]{update.isNewVersionAvailable(true);});
+    connect(ui->updateButton, &QAbstractButton::clicked, this, [this]{update.isNewVersionAvailable(true);});
 #ifdef win32
     connect(ui->infoButton, &QAbstractButton::clicked, this, &Window::on_infoButtonClicked);
 #elif linux
@@ -133,9 +132,13 @@ void Window::setIcon(std::variant<int, VakitStatus> kalanVakit) // bu fonsiyonun
 void Window::showMessage()
 {
     static QMessageBox qmbox;
-    qmbox.setWindowTitle("حي على الصلاة");
-    qmbox.setText("5 dk'dan az kaldı!");
-    qmbox.setWindowModality(Qt::NonModal);
+    [[maybe_unused]] static auto _ = []
+    {
+        qmbox.setWindowTitle("حي على الصلاة");
+        qmbox.setText("5 dk'dan az kaldı!");
+        qmbox.setWindowModality(Qt::NonModal);
+        return 0;
+    }();
     qmbox.show();
 }
 void Window::createActions()
@@ -162,11 +165,12 @@ void Window::fillCities(int ulkeIndex)
 {
 	executeFileNames();
     ulkeKodu = readFile(ulkeFile).split('\n').at(ulkeIndex).split("_").last();
+
 	executeFileNames();
     const QStringList sehirler = readFile(sehirFile).split('\n');
 
 	ui->sehir->clear();
-    for (const QString& sehir : sehirler)
+    for (const auto& sehir : sehirler)
     {
         ui->sehir->addItem(sehir.split('_').at(0));
     }
@@ -181,7 +185,7 @@ void Window::fillTown(int sehirIndex)
     const QStringList ilceler = readFile(ilceFile).split('\n');
 
 	ui->ilce->clear();
-	for(const QString& ilce : ilceler)
+    for(const auto& ilce : ilceler)
 	{
 		ui->ilce->addItem(ilce.split('_').at(0));
 	}
@@ -195,7 +199,7 @@ void Window::executeIlceKodu(int ilceIndex)
 }
 void Window::downloadEvkat()
 {
-    const QString urlSpec = "https://ezanvakti.herokuapp.com/vakitler/" + ilceKodu;	// note that times in this site are not updated everyday
+    const QString urlSpec = "https://ezanvakti.emushaf.net/vakitler/" + ilceKodu; // https://github.com/furkantektas/EzanVaktiAPI#heroku-servisi-g%C3%BCncellemesi
     QString hasOfflineDownloaded = "";
     if (ui->koordinatGroupBox->isChecked() && !ui->boylamLineEdit->text().isEmpty() && !ui->enlemLineEdit->text().isEmpty())    // girilen sayiların gecerli olup olmadigi kontrolu
     {
@@ -270,6 +274,7 @@ void Window::showTime()
         {
             // TODO: offline'a yonlendir. ama yine de uyari cikar. o da yoksa X isareti koy. edit: bunu program ilk acildiginda da yapmaliyim.
             /*const auto res = */QMessageBox::information(nullptr, appName, QString("Online namaz vakit dosyası eski veya yok. Offline'dan devam edilecek.\n"));
+            // TODO: bu info'yu program ilk acildiginda ve online vakitler yokken de verdi. halbuki offline vakitler de yoktu. onceki fi'e girmeli aslinda
 //            if (res == QMessageBox::Ok || res == QMessageBox::Escape || res == QMessageBox::Close) // edit: nedense buraya girdi
             isInformationDialogClosed = true;
             setIcon(VakitError);

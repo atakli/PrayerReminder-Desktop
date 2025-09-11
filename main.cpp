@@ -2,8 +2,6 @@
 //#include <Windows.h>
 #ifndef QT_NO_SYSTEMTRAYICON
 
-#include <iostream>
-
 #include <QMessageBox>
 #include <QFileInfo>
 #include <QDebug>
@@ -32,10 +30,13 @@ void myMessageHandler(QtMsgType type, const QMessageLogContext&, const QString &
         return;
     QTextStream out(&file);
     out << QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss.zzz ");
-    switch (type) {
+    switch (type)
+    {
     case QtDebugMsg:
         out << message << "\n";
         out.flush();
+        break;
+    default:
         break;
     }
 }

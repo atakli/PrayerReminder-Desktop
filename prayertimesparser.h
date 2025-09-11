@@ -4,6 +4,7 @@
 #include <QJsonDocument>
 
 enum JsonSuccess {EvkatFilesDoesNotExist, OnlineJsonFileIsOutOfDate};
+using KalanVakit = int;
 
 class PrayerTimesParser : public QObject
 {
@@ -11,10 +12,10 @@ class PrayerTimesParser : public QObject
 public:
     PrayerTimesParser(QObject *parent = nullptr);
     std::variant<int, JsonSuccess> kalanVakit();
-    int vakitleriCikar(const QJsonValue& value);
 private:
     std::pair<int, bool> loopOverJson(const QJsonDocument& loadedJson);
     std::variant<QJsonDocument, JsonSuccess> loadJson();
+    int vakitleriCikar(const QJsonValue& value);
     int kalan(QStringList&& list);
 };
 

@@ -1,5 +1,5 @@
 # PrayerReminder
-Windows ve Linux'ta çalışan, bir sonraki namaz vaktine kalan süreyi gösteren uygulama.<br>
+Windows ve Linux için bir sonraki namaz vaktine kalan süreyi gösteren uygulama.<br>
 Prayer Reminder app, on Windows and Linux. It shows the remaining time to the next prayer.
 
 Derlemek için gereken bağımlılıklar:<br>

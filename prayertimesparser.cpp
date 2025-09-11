@@ -34,10 +34,7 @@ std::variant<QJsonDocument, JsonSuccess> PrayerTimesParser::loadJson()
         exit(EXIT_FAILURE);
     }
 
-	const QByteArray saveData = loadFile.readAll();
-    loadFile.close();
-
-    return QJsonDocument::fromJson(saveData);
+    return QJsonDocument::fromJson(loadFile.readAll());
 }
 template<typename InputIt, typename OutputIt, typename UnaryOperation, typename UnaryPredicate>
 OutputIt transform_if(InputIt first, InputIt last, OutputIt dest, UnaryOperation op, UnaryPredicate pred)
@@ -71,7 +68,7 @@ int PrayerTimesParser::kalan(QStringList&& list)
     return sonuc < 0 ? sonuc + 60 * 24 : sonuc;
 }
 
-int PrayerTimesParser::vakitleriCikar(const QJsonValue& value)
+KalanVakit PrayerTimesParser::vakitleriCikar(const QJsonValue& value)
 {
 	const QString fajr = value["Imsak"].toString();
 	const QString sunRise = value["Gunes"].toString();
@@ -82,11 +79,11 @@ int PrayerTimesParser::vakitleriCikar(const QJsonValue& value)
 
     return kalan({fajr, sunRise, zuhr, asr, maghrib, isha});    // yuh. bunu && ile almisim. cahillik kotu bisey. edit: yanlis degilmis sanirim. life extension diye bisey varmis. edit: ama galiba performans açısından bisey degismiyor cunku &&'e bagladigimda life extension oluyor olmasi aslinda orda yeni bir nesne olustugu anlamina geliyor. edit: ismi de ogrenmistim aslinda: geçici nesne referansa baglandiginda temporary materialization oluyor.
 }
-std::pair<int, bool> PrayerTimesParser::loopOverJson(const QJsonDocument& loadedJson)
+std::pair<KalanVakit, bool> PrayerTimesParser::loopOverJson(const QJsonDocument& loadedJson)
 {
     uint8_t index = 0;
     QJsonValue next;
-    int kalanVakit = 0;
+    KalanVakit kalanVakit = 0;
     bool isJsonUpToDate = false;
 
     const QString date = QDate::currentDate().toString("dd.MM.yyyy");
@@ -104,7 +101,7 @@ std::pair<int, bool> PrayerTimesParser::loopOverJson(const QJsonDocument& loaded
     }
     return {kalanVakit, isJsonUpToDate};
 }
-std::variant<int, JsonSuccess> PrayerTimesParser::kalanVakit()
+std::variant<KalanVakit, JsonSuccess> PrayerTimesParser::kalanVakit()
 {
     QJsonDocument loadedJsonResult;
     const auto loadedJson = loadJson();
@@ -117,6 +114,8 @@ std::variant<int, JsonSuccess> PrayerTimesParser::kalanVakit()
     const auto [kalanVakit, isJsonUpToDate] = loopOverJson(loadedJsonResult);
 
     if (!isJsonUpToDate)
+    {
         return OnlineJsonFileIsOutOfDate;
-	return kalanVakit;
+    }
+    return kalanVakit;
 }
