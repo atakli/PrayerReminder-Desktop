@@ -6,6 +6,8 @@
 #ifndef QT_NO_SYSTEMTRAYICON
 
 #include <QElapsedTimer>
+#include <QNetworkAccessManager>
+#include <QDateTime>
 #include <QMessageBox>
 #include <QDialog>
 #include <QWidget>
@@ -39,6 +41,7 @@ private slots:
 	void executeIlceKodu(int ilceIndex);
     void showMessage();
     void showTime();
+    void vakitleriTazele();
 signals:
     void son5Dk();
     void sehirSec(QString sehirKodu);
@@ -53,6 +56,12 @@ private:
     bool kalanVakitBesOldu = false;
     bool isInformationDialogClosed = false;
     bool bolgeSecShowed = false;
+    bool offlineBildirildi = false;
+    bool indiriliyor = false;
+    bool sonIndirmeBasarisiz = false;
+    QDateTime sonIndirmeDenemesi;
+    QNetworkAccessManager nam;
+    void vakitleriIndir(const QString& ilce, bool elle);
 	void executeFileNames();
 	void ilkBolgeSecimi();
     enum VakitStatus {VakitError = -1};

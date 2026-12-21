@@ -7,12 +7,14 @@ Derlemek için gereken bağımlılıklar:<br>
 * UpdateController kütüphanesi ve updatecontroller.h başlık dosyası
 * SingleApplication kütüphanesi ve singleapplication.h başlık dosyası
 
+Vakitler otomatik yenilenir: online dosyada 3 günden az kalınca seçili ilçe (`~/.namazVaktiHatirlatici/ayarlar.ini`) için yeniden indirilir;
+online dosya yoksa/bozuksa/eskiyse offline (koordinatla hesaplanan) vakitlere geçilir ve bildirilir. Offline dosya da 3 günden az kalınca yeniden hesaplanır.
+
 TODO:<br>
 * Uygulama güncellendiği sırada açıksa inno setup'taki sonlandır'a basınca sonlandırmıyor. Task Manager'dan kapatmak gerekiyor. 
 * beş ve altmış dakika süreleri değiştirilebilir olsun
 * enlem boylamı otomatik alacak özellik ekle
 * görev çubuğuna da simge ekleme seçeneği sun
-* online vakitler yokken offline'dan devam edildiği bildirilsin. şuanda da var gibi ama yanlış. json eski ise o uyarıyı veriyor. online için de.
 
 Paketleme öncesinde yapılacaklar:
 * .exe'yi bir klasöre alıp windeployqt yap.

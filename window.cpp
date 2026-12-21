@@ -16,6 +16,9 @@
 #include <QDateTime>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QNetworkReply>
+#include <QSaveFile>
+#include <QSettings>
 #include <QMessageBox>
 #include <QStyleFactory>
 #include <QCoreApplication>
@@ -37,6 +40,24 @@ static QString readFile(T&& fileName, QIODevice::OpenModeFlag flag = QIODevice::
 }
 
 QString evkatOnlinePath = "evkatOnline.json";
+static const char* evkatUrl = "https://ezanvakti.emushaf.net/vakitler/"; // https://github.com/furkantektas/EzanVaktiAPI#heroku-servisi-g%C3%BCncellemesi
+constexpr int kalanGunEsigi = 3;            // dosyada bundan az gun kaldiysa yenile
+constexpr int yenidenDenemeDakika = 10;     // basarisiz indirmeden sonra bekleme
+static QVariant ayarOku(const QString& anahtar)   // ayarlar.ini calisma dizininde: ~/.namazVaktiHatirlatici
+{
+    return QSettings("ayarlar.ini", QSettings::IniFormat).value(anahtar);
+}
+static void ayarYaz(const QString& anahtar, const QVariant& deger)
+{
+    QSettings("ayarlar.ini", QSettings::IniFormat).setValue(anahtar, deger);
+}
+static void bilgiVer(QMessageBox::Icon icon, const QString& metin)   // modal olmayan; acikken timer bloklanmasin
+{
+    auto* m = new QMessageBox(icon, appName, metin);
+    m->setAttribute(Qt::WA_DeleteOnClose);
+    m->setWindowModality(Qt::NonModal);
+    m->show();
+}
 extern QString evkatOfflinePath;
 
 Window::Window(QWidget* parent) : QWidget(parent), ui(std::make_shared<Ui::Window>())
@@ -66,6 +87,12 @@ Window::Window(QWidget* parent) : QWidget(parent), ui(std::make_shared<Ui::Windo
     QTimer *timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, &Window::showTime);
     timer->start(1000);
+
+    // vakit dosyalarini aylik elle yenileme derdi olmasin: acilista ve saatte bir kontrol et
+    QTimer *tazeleTimer = new QTimer(this);
+    connect(tazeleTimer, &QTimer::timeout, this, &Window::vakitleriTazele);
+    tazeleTimer->start(60 * 60 * 1000);
+    QTimer::singleShot(0, this, &Window::vakitleriTazele);
 
     ui->koordinatGroupBox->setChecked(false);
 	connect(ui->hesaplaButton, &QAbstractButton::clicked, this, &Window::downloadEvkat);
@@ -199,18 +226,74 @@ void Window::executeIlceKodu(int ilceIndex)
 }
 void Window::downloadEvkat()
 {
-    const QString urlSpec = "https://ezanvakti.emushaf.net/vakitler/" + ilceKodu; // https://github.com/furkantektas/EzanVaktiAPI#heroku-servisi-g%C3%BCncellemesi
     QString hasOfflineDownloaded = "";
     if (ui->koordinatGroupBox->isChecked() && !ui->boylamLineEdit->text().isEmpty() && !ui->enlemLineEdit->text().isEmpty())    // girilen sayiların gecerli olup olmadigi kontrolu
     {
         const double boylam = ui->boylamLineEdit->text().toDouble();
         const double enlem = ui->enlemLineEdit->text().toDouble();
         CalcTimes::offlineVakitleriHesapla(boylam, enlem);
+        ayarYaz("boylam", boylam);
+        ayarYaz("enlem", enlem);
         hasOfflineDownloaded = " ve offline vakitler hesaplandı";
     }
-//	fetchTimes.downloadSynchronous(fileName, urlSpec);
-    update.downloadFile(evkatOnlinePath, urlSpec);
-    ui->textLabel->setText(ui->ilce->currentText() + " için bir aylık vakitler indirildi" + hasOfflineDownloaded);
+    ayarYaz("ilceKodu", ilceKodu);   // otomatik yenileme ayni ilceyi kullansin
+    ui->textLabel->setText(ui->ilce->currentText() + " için vakitler indiriliyor" + hasOfflineDownloaded);
+    vakitleriIndir(ilceKodu, true);
+}
+void Window::vakitleriIndir(const QString& ilce, bool elle)
+{
+    if (indiriliyor || ilce.isEmpty())
+        return;
+    indiriliyor = true;
+    sonIndirmeDenemesi = QDateTime::currentDateTime();
+    QNetworkReply* reply = nam.get(QNetworkRequest(QUrl(evkatUrl + ilce)));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, elle]
+    {
+        reply->deleteLater();
+        indiriliyor = false;
+        const QByteArray data = reply->readAll();
+        QString hata;
+        if (reply->error() != QNetworkReply::NoError)
+            hata = reply->errorString();
+        else if (!PrayerTimesParser::gecerliVakitJson(data))
+            hata = "sunucudan gelen cevap vakit listesi degil";    // eskiden bu durumda HTML dosyaya yaziliyordu
+        else
+        {
+            QSaveFile f(evkatOnlinePath);   // yarim kalan yazma eski dosyayi bozmasin
+            if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit())
+                hata = "yazilamadi: " + evkatOnlinePath;
+        }
+        sonIndirmeBasarisiz = !hata.isEmpty();
+        if (sonIndirmeBasarisiz)
+            qDebug() << "vakit indirme hatasi:" << hata;
+        else
+            isInformationDialogClosed = false;  // tekrar bozulursa yine haber ver
+        if (elle)
+            ui->textLabel->setText(sonIndirmeBasarisiz ? "Vakitler indirilemedi: " + hata
+                                                       : ui->ilce->currentText() + " için bir aylık vakitler indirildi");
+    });
+}
+void Window::vakitleriTazele()
+{
+    const QDate esik = QDate::currentDate().addDays(kalanGunEsigi);
+
+    const auto onlineSon = PrayerTimesParser::sonTarih(evkatOnlinePath);
+    const QString ilce = ayarOku("ilceKodu").toString();
+    const bool beklemeBitti = !sonIndirmeDenemesi.isValid()
+        || sonIndirmeDenemesi.secsTo(QDateTime::currentDateTime()) >= yenidenDenemeDakika * 60;
+    if ((!onlineSon || *onlineSon < esik) && beklemeBitti)
+        vakitleriIndir(ilce, false);
+
+    // offline dosya daha once olusturulduysa (koordinat girildiyse) internet hic olmasa da gecerli kalsin
+    const auto offlineSon = PrayerTimesParser::sonTarih(evkatOfflinePath);
+    if (QFileInfo::exists(evkatOfflinePath) && (!offlineSon || *offlineSon < esik))
+    {
+        const QVariant boylam = ayarOku("boylam"), enlem = ayarOku("enlem");
+        if (boylam.isValid() && enlem.isValid())
+            CalcTimes::offlineVakitleriHesapla(boylam.toDouble(), enlem.toDouble());
+        else
+            CalcTimes::offlineVakitleriHesapla();   // varsayilan: Gebze
+    }
 }
 void Window::bolgeSec()
 {
@@ -241,9 +324,20 @@ void Window::showTime()
 {
     const auto result = ptp.kalanVakit();   // TODO: ayni isler her saniye yapiliyor! duzelt
 
-    try
+    if (const int* kalanVakitPtr = std::get_if<int>(&result))
     {
-        const auto kalanVakit = std::get<int>(result);
+        const int kalanVakit = *kalanVakitPtr;
+        const bool offline = ptp.sonKaynak() == VakitKaynagi::Offline;
+        trayIcon->setToolTip(QString(appName) + (offline ? " (offline vakitler)" : ""));
+        if (offline && !offlineBildirildi)
+        {
+            offlineBildirildi = true;
+            bilgiVer(QMessageBox::Information, "Online namaz vakitleri alınamadı. Koordinatla hesaplanan offline vakitlerden devam ediliyor.");
+            vakitleriTazele();
+        }
+        else if (!offline)
+            offlineBildirildi = false;
+
         if(kalanVakit <= 60)		// 60 dk'dan az kalmadıysa gösterme. bi de zaten ikiden fazla basamak göstermeye uygun değil ve gerek de yok
         {
             trayIcon->setVisible(true);
@@ -258,27 +352,26 @@ void Window::showTime()
             trayIcon->setVisible(false);
         if(kalanVakit > 5)
             kalanVakitBesOldu = false;
+        return;
     }
-    catch (const std::bad_variant_access&)
+
+    setIcon(VakitError);
+    trayIcon->setVisible(true);
+    const JsonSuccess durum = std::get<JsonSuccess>(result);
+    if (durum == EvkatFilesDoesNotExist && !bolgeSecShowed)
     {
-        if (std::get<JsonSuccess>(result) == EvkatFilesDoesNotExist && !bolgeSecShowed)
+        bolgeSecShowed = true;
+        bolgeSec();
+    }
+    else if (durum == OnlineJsonFileIsOutOfDate)
+    {
+        vakitleriTazele();                  // once kendimiz yenilemeyi deneyelim (bekleme suresi icinde ise bir sey yapmaz)
+        const bool ilceVar = !ayarOku("ilceKodu").toString().isEmpty();
+        if (!isInformationDialogClosed && !indiriliyor && (sonIndirmeBasarisiz || !ilceVar))
         {
-//            QMessageBox::critical(nullptr, appName, QString("Hem online hem offline namaz vakti dosyasi yok!\n"));
-            setIcon(VakitError);
-            trayIcon->setVisible(true);
-            bolgeSecShowed = true;
-            bolgeSec();
-//            return;		// TODO: iki dosyanin da olmamasi soz konusu olmamali. burda o durumu kurtaralim. edit: niye burda kurtariyoruz? yerinde kurtaralim.
-        }
-        else if (std::get<JsonSuccess>(result) == OnlineJsonFileIsOutOfDate && !isInformationDialogClosed)
-        {
-            // TODO: offline'a yonlendir. ama yine de uyari cikar. o da yoksa X isareti koy. edit: bunu program ilk acildiginda da yapmaliyim.
-            /*const auto res = */QMessageBox::information(nullptr, appName, QString("Online namaz vakit dosyası eski veya yok. Offline'dan devam edilecek.\n"));
-            // TODO: bu info'yu program ilk acildiginda ve online vakitler yokken de verdi. halbuki offline vakitler de yoktu. onceki fi'e girmeli aslinda
-//            if (res == QMessageBox::Ok || res == QMessageBox::Escape || res == QMessageBox::Close) // edit: nedense buraya girdi
-            isInformationDialogClosed = true;
-            setIcon(VakitError);
-            trayIcon->setVisible(true);
+            isInformationDialogClosed = true;   // dialog acikken timer tekrar buraya girmesin
+            bilgiVer(QMessageBox::Warning, "Namaz vakitleri güncellenemedi (internet yok veya bölge seçilmemiş).\n"
+                "Bölge seçip Hesapla'ya basabilirsiniz; program ayrıca 10 dakikada bir kendisi deneyecek.");
             bolgeSec();
         }
     }

@@ -2,8 +2,13 @@
 #define PRAYERTIMESPARSER_H
 
 #include <QJsonDocument>
+#include <QDate>
+
+#include <optional>
+#include <variant>
 
 enum JsonSuccess {EvkatFilesDoesNotExist, OnlineJsonFileIsOutOfDate};
+enum class VakitKaynagi {Online, Offline};
 using KalanVakit = int;
 
 class PrayerTimesParser : public QObject
@@ -12,11 +17,14 @@ class PrayerTimesParser : public QObject
 public:
     PrayerTimesParser(QObject *parent = nullptr);
     std::variant<int, JsonSuccess> kalanVakit();
+    VakitKaynagi sonKaynak() const { return kaynak; }          // son basarili hesapta kullanilan dosya
+    static std::optional<QDate> sonTarih(const QString& path); // dosyadaki en son gun; dosya yok/bozuksa nullopt
+    static bool gecerliVakitJson(const QByteArray& data);      // indirilen icerik gercekten vakit listesi mi
 private:
-    std::pair<int, bool> loopOverJson(const QJsonDocument& loadedJson);
-    std::variant<QJsonDocument, JsonSuccess> loadJson();
+    std::optional<KalanVakit> dosyadanKalan(const QString& path);
     int vakitleriCikar(const QJsonValue& value);
     int kalan(QStringList&& list);
+    VakitKaynagi kaynak = VakitKaynagi::Online;
 };
 
 #endif // PRAYERTIMESPARSER_H

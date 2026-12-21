@@ -1,6 +1,6 @@
 #include "prayertimesparser.h"
 
-#include <QMessageBox>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QTextStream>
 #include <QDateTime>
@@ -15,27 +15,37 @@ extern const char* appName;
 
 PrayerTimesParser::PrayerTimesParser(QObject* parent) : QObject(parent) {}
 
-std::variant<QJsonDocument, JsonSuccess> PrayerTimesParser::loadJson()
+static QJsonArray okuDizi(const QString& path)
 {
-    QFile loadFile(evkatOnlinePath);
-
-    if (!QFileInfo::exists(evkatOnlinePath) && !QFileInfo::exists(evkatOfflinePath))
-	{
-        return EvkatFilesDoesNotExist;
-	}
-	else if (!QFileInfo::exists(evkatOnlinePath))
-	{
-		loadFile.setFileName(evkatOfflinePath);
-	}
-
-    if (!loadFile.open(QIODevice::ReadOnly))
-    {
-        QMessageBox::critical(nullptr, appName, QString("Dosya acilamadi -> %1\n").arg(loadFile.fileName()) + QDir::currentPath());
-        exit(EXIT_FAILURE);
-    }
-
-    return QJsonDocument::fromJson(loadFile.readAll());
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    return doc.isArray() ? doc.array() : QJsonArray{};      // Heroku'nun "No such app" HTML'i gibi bozuk icerik bos dizi olur
 }
+
+bool PrayerTimesParser::gecerliVakitJson(const QByteArray& data)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(data);
+    if (!doc.isArray() || doc.array().isEmpty())
+        return false;
+    const QJsonValue ilk = doc.array().first();
+    return QDate::fromString(ilk["MiladiTarihKisa"].toString(), "dd.MM.yyyy").isValid()
+        && QTime::fromString(ilk["Ogle"].toString(), "HH:mm").isValid();
+}
+
+std::optional<QDate> PrayerTimesParser::sonTarih(const QString& path)
+{
+    std::optional<QDate> enSon;
+    for (const QJsonValue& v : okuDizi(path))
+    {
+        const QDate d = QDate::fromString(v["MiladiTarihKisa"].toString(), "dd.MM.yyyy");
+        if (d.isValid() && (!enSon || d > *enSon))
+            enSon = d;
+    }
+    return enSon;
+}
+
 template<typename InputIt, typename OutputIt, typename UnaryOperation, typename UnaryPredicate>
 OutputIt transform_if(InputIt first, InputIt last, OutputIt dest, UnaryOperation op, UnaryPredicate pred)
 {
@@ -79,43 +89,31 @@ KalanVakit PrayerTimesParser::vakitleriCikar(const QJsonValue& value)
 
     return kalan({fajr, sunRise, zuhr, asr, maghrib, isha});    // yuh. bunu && ile almisim. cahillik kotu bisey. edit: yanlis degilmis sanirim. life extension diye bisey varmis. edit: ama galiba performans açısından bisey degismiyor cunku &&'e bagladigimda life extension oluyor olmasi aslinda orda yeni bir nesne olustugu anlamina geliyor. edit: ismi de ogrenmistim aslinda: geçici nesne referansa baglandiginda temporary materialization oluyor.
 }
-std::pair<KalanVakit, bool> PrayerTimesParser::loopOverJson(const QJsonDocument& loadedJson)
+std::optional<KalanVakit> PrayerTimesParser::dosyadanKalan(const QString& path)
 {
-    uint8_t index = 0;
-    QJsonValue next;
-    KalanVakit kalanVakit = 0;
-    bool isJsonUpToDate = false;
-
-    const QString date = QDate::currentDate().toString("dd.MM.yyyy");
-
-    while(!next.isUndefined())
+    const QString bugun = QDate::currentDate().toString("dd.MM.yyyy");
+    for (const QJsonValue& v : okuDizi(path))
     {
-        next = loadedJson[index];
-        if(date == next["MiladiTarihKisa"].toString())
-        {
-            kalanVakit = vakitleriCikar(next);
-            isJsonUpToDate = true;
-            break;
-        }
-        ++index;
+        if (v["MiladiTarihKisa"].toString() == bugun)
+            return vakitleriCikar(v);
     }
-    return {kalanVakit, isJsonUpToDate};
+    return std::nullopt;
 }
 std::variant<KalanVakit, JsonSuccess> PrayerTimesParser::kalanVakit()
 {
-    QJsonDocument loadedJsonResult;
-    const auto loadedJson = loadJson();
-    try {
-        loadedJsonResult = std::get<QJsonDocument>(loadedJson);
-    } catch (const std::bad_variant_access&) {
-        return std::get<JsonSuccess>(loadedJson);
-    }
+    if (!QFileInfo::exists(evkatOnlinePath) && !QFileInfo::exists(evkatOfflinePath))
+        return EvkatFilesDoesNotExist;
 
-    const auto [kalanVakit, isJsonUpToDate] = loopOverJson(loadedJsonResult);
-
-    if (!isJsonUpToDate)
+    // online dosya yok, bozuk ya da bugunu icermiyorsa offline'a dus
+    if (const auto k = dosyadanKalan(evkatOnlinePath))
     {
-        return OnlineJsonFileIsOutOfDate;
+        kaynak = VakitKaynagi::Online;
+        return *k;
     }
-    return kalanVakit;
+    if (const auto k = dosyadanKalan(evkatOfflinePath))
+    {
+        kaynak = VakitKaynagi::Offline;
+        return *k;
+    }
+    return OnlineJsonFileIsOutOfDate;
 }
