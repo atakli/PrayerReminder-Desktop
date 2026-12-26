@@ -61,7 +61,8 @@ private:
     bool sonIndirmeBasarisiz = false;
     QDateTime sonIndirmeDenemesi;
     QNetworkAccessManager nam;
-    void vakitleriIndir(const QString& ilce, bool elle);
+    void vakitleriIndir(const QString& ilce, bool elle, bool yedekKaynak = false);
+    void surumKontrol(bool elle);
 	void executeFileNames();
 	void ilkBolgeSecimi();
     enum VakitStatus {VakitError = -1};

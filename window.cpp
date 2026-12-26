@@ -40,8 +40,10 @@ static QString readFile(T&& fileName, QIODevice::OpenModeFlag flag = QIODevice::
 }
 
 QString evkatOnlinePath = "evkatOnline.json";
-static const char* evkatUrl = "https://ezanvakti.emushaf.net/vakitler/"; // https://github.com/furkantektas/EzanVaktiAPI#heroku-servisi-g%C3%BCncellemesi
-constexpr int kalanGunEsigi = 3;            // dosyada bundan az gun kaldiysa yenile
+static const QString diyanetUrl = "https://namazvakitleri.diyanet.gov.tr/tr-TR/";   // tek sayfada yil sonuna kadarki butun gunler
+static const QString yedekUrl = "https://ezanvakti.emushaf.net/vakitler/"; // yalniz bir aylik; https://github.com/furkantektas/EzanVaktiAPI#heroku-servisi-g%C3%BCncellemesi
+constexpr int kalanGunEsigi = 30;           // dosyada bundan az gun kaldiysa gunde bir yenilemeyi dene
+constexpr int acilGunEsigi = 3;             // bundan az kaldiysa yenidenDenemeDakika arayla dene
 constexpr int yenidenDenemeDakika = 10;     // basarisiz indirmeden sonra bekleme
 static QVariant ayarOku(const QString& anahtar)   // ayarlar.ini calisma dizininde: ~/.namazVaktiHatirlatici
 {
@@ -82,7 +84,7 @@ Window::Window(QWidget* parent) : QWidget(parent), ui(std::make_shared<Ui::Windo
         bolgeSec();
 
     update.setParameters("https://api.github.com/repos/atakli/PrayerReminder-Desktop/releases/latest", appName, "NamazVaktiHatirlatici.exe");
-    update.isNewVersionAvailable();
+    surumKontrol(false);
 
     QTimer *timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, &Window::showTime);
@@ -100,7 +102,7 @@ Window::Window(QWidget* parent) : QWidget(parent), ui(std::make_shared<Ui::Windo
 	connect(ui->sehir, SIGNAL(currentIndexChanged(int)), SLOT(fillTown(int)));
     connect(ui->ilce, SIGNAL(currentIndexChanged(int)), SLOT(executeIlceKodu(int)));
     connect(ui->quitButton, &QAbstractButton::clicked, []{exit(EXIT_SUCCESS);});
-    connect(ui->updateButton, &QAbstractButton::clicked, this, [this]{update.isNewVersionAvailable(true);});
+    connect(ui->updateButton, &QAbstractButton::clicked, this, [this]{surumKontrol(true);});
 #ifdef Q_OS_WIN
     connect(ui->infoButton, &QAbstractButton::clicked, this, &Window::on_infoButtonClicked);
 #elif defined(Q_OS_LINUX)
@@ -177,7 +179,7 @@ void Window::createActions()
     emailAction = new QAction(tr("&Gelistiriciye Yaz"), this);
 //	connect(sehirSecimiAction, &QAction::triggered, this, &Window::bolgeSec);
 	connect(sehirSecimiAction, SIGNAL(triggered()), this, SLOT(bolgeSec()));	// sanırım this'i kaldırınca da aynı mana
-    connect(updateAction, &QAction::triggered, this, [this]{update.isNewVersionAvailable(true);});
+    connect(updateAction, &QAction::triggered, this, [this]{surumKontrol(true);});
 	connect(this, &Window::son5Dk, this, &Window::showMessage);
 }
 void Window::ilkBolgeSecimi()
@@ -240,28 +242,44 @@ void Window::downloadEvkat()
     ui->textLabel->setText(ui->ilce->currentText() + " için vakitler indiriliyor" + hasOfflineDownloaded);
     vakitleriIndir(ilceKodu, true);
 }
-void Window::vakitleriIndir(const QString& ilce, bool elle)
+void Window::vakitleriIndir(const QString& ilce, bool elle, bool yedekKaynak)
 {
     if (indiriliyor || ilce.isEmpty())
         return;
     indiriliyor = true;
     sonIndirmeDenemesi = QDateTime::currentDateTime();
-    QNetworkReply* reply = nam.get(QNetworkRequest(QUrl(evkatUrl + ilce)));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, elle]
+    QNetworkRequest istek(QUrl((yedekKaynak ? yedekUrl : diyanetUrl) + ilce));
+    istek.setTransferTimeout(30000);
+    QNetworkReply* reply = nam.get(istek);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, ilce, elle, yedekKaynak]
     {
         reply->deleteLater();
         indiriliyor = false;
-        const QByteArray data = reply->readAll();
+        const QByteArray cevap = reply->readAll();
+        const QByteArray data = yedekKaynak ? cevap : PrayerTimesParser::diyanetHtmldenJson(cevap);
         QString hata;
         if (reply->error() != QNetworkReply::NoError)
             hata = reply->errorString();
         else if (!PrayerTimesParser::gecerliVakitJson(data))
             hata = "sunucudan gelen cevap vakit listesi degil";    // eskiden bu durumda HTML dosyaya yaziliyordu
-        else
+
+        if (!hata.isEmpty() && !yedekKaynak)
+        {
+            qDebug() << "Diyanet'ten indirilemedi, yedek kaynak deneniyor:" << hata;
+            vakitleriIndir(ilce, elle, true);
+            return;
+        }
+        // yedek kaynak yalniz bir aylik verir; ayni ilcenin hala gecerli dosyasini onunla kisaltma
+        const auto eldekiSon = PrayerTimesParser::sonTarih(evkatOnlinePath);
+        const bool eldekiYeter = yedekKaynak && ayarOku("vakitIlcesi").toString() == ilce
+            && eldekiSon && *eldekiSon >= QDate::currentDate().addDays(acilGunEsigi);
+        if (hata.isEmpty() && !eldekiYeter)
         {
             QSaveFile f(evkatOnlinePath);   // yarim kalan yazma eski dosyayi bozmasin
             if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit())
                 hata = "yazilamadi: " + evkatOnlinePath;
+            else
+                ayarYaz("vakitIlcesi", ilce);
         }
         sonIndirmeBasarisiz = !hata.isEmpty();
         if (sonIndirmeBasarisiz)
@@ -269,19 +287,68 @@ void Window::vakitleriIndir(const QString& ilce, bool elle)
         else
             isInformationDialogClosed = false;  // tekrar bozulursa yine haber ver
         if (elle)
+        {
+            const auto son = PrayerTimesParser::sonTarih(evkatOnlinePath);
             ui->textLabel->setText(sonIndirmeBasarisiz ? "Vakitler indirilemedi: " + hata
-                                                       : ui->ilce->currentText() + " için bir aylık vakitler indirildi");
+                : ui->ilce->currentText() + " için vakitler indirildi (son gün: " + (son ? son->toString("dd.MM.yyyy") : "?") + ")");
+        }
     });
+}
+void Window::surumKontrol(bool elle)
+{
+#ifdef Q_OS_LINUX
+    // Linux'ta hazir paket yok: guncelle.sh depodaki linux dalina bakar, istenirse derleyip kurar ve programi yeniden baslatir
+    const QString betik = exePath + "/guncelle.sh";
+    if (!QFileInfo::exists(betik))
+    {
+        if (elle)
+            bilgiVer(QMessageBox::Warning, betik + " bulunamadı. Programı depodaki guncelle.sh ile kurun.");
+        return;
+    }
+    auto* p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [p, betik, elle](int kod, QProcess::ExitStatus durum)
+    {
+        p->deleteLater();
+        if (durum == QProcess::NormalExit && kod == 10)     // 10: yeni surum var
+        {
+            auto* m = new QMessageBox(QMessageBox::Question, appName, "Yeni sürüm bulundu.\nİndirilip kurulsun mu? Bitince program yeniden başlar.",
+                                      QMessageBox::No | QMessageBox::Yes);
+            m->setAttribute(Qt::WA_DeleteOnClose);
+            connect(m, &QMessageBox::finished, m, [betik](int cevap)
+            {
+                if (cevap == QMessageBox::Yes)
+                    QProcess::startDetached(betik, {"kur"});
+            });
+            m->show();
+        }
+        else if (kod != 0 || durum != QProcess::NormalExit)
+        {
+            const QString hata = QString::fromUtf8(p->readAllStandardError()).trimmed();
+            qDebug() << "surum kontrolu basarisiz:" << hata;
+            if (elle)
+                bilgiVer(QMessageBox::Warning, "Yeni sürüm kontrol edilemedi:\n" + hata);
+        }
+        else if (elle)
+            bilgiVer(QMessageBox::Information, "Program güncel");
+    });
+    p->start(betik, {"kontrol"});
+#else
+    update.isNewVersionAvailable(elle);
+#endif
 }
 void Window::vakitleriTazele()
 {
-    const QDate esik = QDate::currentDate().addDays(kalanGunEsigi);
+    const QDate bugun = QDate::currentDate();
+    const QDate esik = bugun.addDays(acilGunEsigi);
 
     const auto onlineSon = PrayerTimesParser::sonTarih(evkatOnlinePath);
     const QString ilce = ayarOku("ilceKodu").toString();
+    // dosya baska ilceye aitse (ya da eski surumden kalma bir aylik dosyaysa) hemen yenile
+    const bool acil = !onlineSon || *onlineSon < esik || ayarOku("vakitIlcesi").toString() != ilce;
+    const bool azaldi = acil || *onlineSon < bugun.addDays(kalanGunEsigi);
     const bool beklemeBitti = !sonIndirmeDenemesi.isValid()
-        || sonIndirmeDenemesi.secsTo(QDateTime::currentDateTime()) >= yenidenDenemeDakika * 60;
-    if ((!onlineSon || *onlineSon < esik) && beklemeBitti)
+        || sonIndirmeDenemesi.secsTo(QDateTime::currentDateTime()) >= (acil ? yenidenDenemeDakika : 24 * 60) * 60;
+    if (azaldi && beklemeBitti)
         vakitleriIndir(ilce, false);
 
     // offline dosya daha once olusturulduysa (koordinat girildiyse) internet hic olmasa da gecerli kalsin

@@ -20,6 +20,7 @@ public:
     VakitKaynagi sonKaynak() const { return kaynak; }          // son basarili hesapta kullanilan dosya
     static std::optional<QDate> sonTarih(const QString& path); // dosyadaki en son gun; dosya yok/bozuksa nullopt
     static bool gecerliVakitJson(const QByteArray& data);      // indirilen icerik gercekten vakit listesi mi
+    static QByteArray diyanetHtmldenJson(const QByteArray& html); // Diyanet sayfasindaki tum gunler (yil sonuna kadar); bugun yoksa bos
 private:
     std::optional<KalanVakit> dosyadanKalan(const QString& path);
     int vakitleriCikar(const QJsonValue& value);

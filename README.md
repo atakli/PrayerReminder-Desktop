@@ -7,8 +7,11 @@ Derlemek için gereken bağımlılıklar:<br>
 * UpdateController kütüphanesi ve updatecontroller.h başlık dosyası
 * SingleApplication kütüphanesi ve singleapplication.h başlık dosyası
 
-Vakitler otomatik yenilenir: online dosyada 3 günden az kalınca seçili ilçe (`~/.namazVaktiHatirlatici/ayarlar.ini`) için yeniden indirilir;
-online dosya yoksa/bozuksa/eskiyse offline (koordinatla hesaplanan) vakitlere geçilir ve bildirilir. Offline dosya da 3 günden az kalınca yeniden hesaplanır.
+Vakitler seçili ilçe (`~/.namazVaktiHatirlatici/ayarlar.ini`) için Diyanet'in sayfasından (namazvakitleri.diyanet.gov.tr) tek seferde yıl sonuna kadar indirilir;
+30 günden az kalınca kendisi yeniler. Diyanet'e ulaşılamazsa yedek kaynaktan (ezanvakti.emushaf.net) bir aylık vakit alınır.
+Online dosya yoksa/bozuksa/eskiyse offline (koordinatla hesaplanan) vakitlere geçilir ve bildirilir. Offline dosya da 3 günden az kalınca yeniden hesaplanır.
+
+Linux'ta kurulum: `sudo apt install qt6-base-dev qmake6 libgl1-mesa-dev`, sonra `./guncelle.sh kur`. Programdaki "Yeni sürüm var mı?" da aynı betiği kullanır (`linux` dalını çeker, derler, kurar, yeniden başlatır).
 
 TODO:<br>
 * Uygulama güncellendiği sırada açıksa inno setup'taki sonlandır'a basınca sonlandırmıyor. Task Manager'dan kapatmak gerekiyor. 

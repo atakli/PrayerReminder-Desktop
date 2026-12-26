@@ -5,6 +5,10 @@
 #include <QTextStream>
 #include <QDateTime>
 #include <QDebug>
+#include <QHash>
+#include <QMap>
+#include <QRegularExpression>
+#include <QTextDocumentFragment>
 #include <QFile>
 #include <QDir>
 
@@ -17,11 +21,64 @@ PrayerTimesParser::PrayerTimesParser(QObject* parent) : QObject(parent) {}
 
 static QJsonArray okuDizi(const QString& path)
 {
+    // her saniye cagriliyor; yillik dosyayi yalnizca degistiginde yeniden ayristir
+    struct Onbellek { QDateTime degisme; qint64 boyut = -1; QJsonArray dizi; };
+    static QHash<QString, Onbellek> onbellek;
+
+    const QFileInfo bilgi(path);
+    Onbellek& o = onbellek[path];
+    if (bilgi.exists() && o.boyut == bilgi.size() && o.degisme == bilgi.lastModified())
+        return o.dizi;
+    o = {};
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly))
         return {};
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-    return doc.isArray() ? doc.array() : QJsonArray{};      // Heroku'nun "No such app" HTML'i gibi bozuk icerik bos dizi olur
+    o = {bilgi.lastModified(), bilgi.size(), doc.isArray() ? doc.array() : QJsonArray{}};   // Heroku'nun "No such app" HTML'i gibi bozuk icerik bos dizi olur
+    return o.dizi;
+}
+
+QByteArray PrayerTimesParser::diyanetHtmldenJson(const QByteArray& html)
+{
+    static const QStringList aylar = {"Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+                                      "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"};
+    static const QStringList adlar = {"Imsak", "Gunes", "Ogle", "Ikindi", "Aksam", "Yatsi"};
+    static const QRegularExpression satirRe("<tr[^>]*>(.*?)</tr>", QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression hucreRe("<td[^>]*>(.*?)</td>", QRegularExpression::DotMatchesEverythingOption);
+
+    QMap<QDate, QJsonObject> gunler;    // haftalik, aylik ve yillik tablolar ayni gunleri icerir; tekrarlar elenir, sirali olur
+    const QString sayfa = QString::fromUtf8(html);
+    for (auto satir = satirRe.globalMatch(sayfa); satir.hasNext();)
+    {
+        const QString icerik = satir.next().captured(1);
+        QStringList h;
+        for (auto hucre = hucreRe.globalMatch(icerik); hucre.hasNext();)
+            h << hucre.next().captured(1).trimmed();
+        if (h.size() != 8)              // miladi tarih, hicri tarih, 6 vakit
+            continue;
+        // "24 Aralık 2026 Perşembe"; harfler HTML varligi (&#305;) olarak gelebiliyor
+        const QStringList t = QTextDocumentFragment::fromHtml(h[0]).toPlainText().simplified().split(' ');
+        if (t.size() < 3)
+            continue;
+        const QDate gun(t[2].toInt(), aylar.indexOf(t[1]) + 1, t[0].toInt());
+        if (!gun.isValid())
+            continue;
+        QJsonObject o{{"MiladiTarihKisa", gun.toString("dd.MM.yyyy")}};
+        bool gecerli = true;
+        for (int i = 0; i < adlar.size(); ++i)
+        {
+            gecerli = gecerli && QTime::fromString(h[i + 2], "HH:mm").isValid();
+            o.insert(adlar[i], h[i + 2]);
+        }
+        if (gecerli)
+            gunler.insert(gun, o);
+    }
+    if (!gunler.contains(QDate::currentDate()))
+        return {};
+    QJsonArray dizi;
+    for (const QJsonObject& o : std::as_const(gunler))
+        dizi.append(o);
+    return QJsonDocument(dizi).toJson(QJsonDocument::Compact);
 }
 
 bool PrayerTimesParser::gecerliVakitJson(const QByteArray& data)
