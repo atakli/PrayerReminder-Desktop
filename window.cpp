@@ -64,7 +64,7 @@ Window::Window(QWidget* parent) : QWidget(parent), ui(std::make_shared<Ui::Windo
 {
 	ui->setupUi(this);
 
-#ifdef linux
+#ifdef Q_OS_LINUX
     this->setMaximumHeight(200);
 #endif
 //    setWindowIcon(QIcon{"icon.png"});
@@ -101,9 +101,9 @@ Window::Window(QWidget* parent) : QWidget(parent), ui(std::make_shared<Ui::Windo
     connect(ui->ilce, SIGNAL(currentIndexChanged(int)), SLOT(executeIlceKodu(int)));
     connect(ui->quitButton, &QAbstractButton::clicked, []{exit(EXIT_SUCCESS);});
     connect(ui->updateButton, &QAbstractButton::clicked, this, [this]{update.isNewVersionAvailable(true);});
-#ifdef win32
+#ifdef Q_OS_WIN
     connect(ui->infoButton, &QAbstractButton::clicked, this, &Window::on_infoButtonClicked);
-#elif linux
+#elif defined(Q_OS_LINUX)
     ui->infoButton->setHidden(true);
 #endif
 
@@ -136,7 +136,7 @@ void Window::executeFileNames()
 
 void Window::setIcon(std::variant<int, VakitStatus> kalanVakit) // bu fonsiyonun bir kisminin her saniye set edilmesi gereksiz sanki. o kisimlari static omurlu olabilir.
 {
-#ifdef linux                // TODO: hoş olmadı. zaten sıkıntı başka yerde sanırım, ubuntuyla ilgili bişey. bazen de (çoğu zaman) ikon ve message box'lar küçük çıkıyo
+#ifdef Q_OS_LINUX                // TODO: hoş olmadı. zaten sıkıntı başka yerde sanırım, ubuntuyla ilgili bişey. bazen de (çoğu zaman) ikon ve message box'lar küçük çıkıyo
     QPixmap pixmap(25,25);
 #else
     QPixmap pixmap(16,16);
