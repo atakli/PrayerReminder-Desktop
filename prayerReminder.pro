@@ -22,16 +22,10 @@ SOURCES       = main.cpp \
                 prayertimesparser.cpp \
                 window.cpp
 
-win32 { # vay be. bu curly brace burda olmaliymis muhakkak. asagida olmuyormus.
-INCLUDEPATH += "C:\\Users\\Emre ATAKLI\\Documents\\qt\\UpdateController\\include"
-CONFIG(release, debug|release): LIBS += -L"C:\\Users\\Emre ATAKLI\\Documents\\qt\\UpdateController\\build-UpdateController-Desktop_Qt_6_4_1_MSVC2019_64bit-Release\\release\\static" -lupdatecontroller
-else:CONFIG(debug, debug|release): LIBS += -L"C:\\Users\\Emre ATAKLI\\Documents\\qt\\UpdateController\\build-UpdateController-Desktop_Qt_6_4_1_MSVC2019_64bit-Debug\\debug\\static" -lupdatecontroller
-}
-unix {
-INCLUDEPATH += /home/emre/qtprojects/UpdateController/include
-CONFIG(debug, debug|release): LIBS += -L/home/emre/qtprojects/UpdateController/build-UpdateController-Desktop_Qt_6_4_3_GCC_64bit-Debug/debug/static -lUpdateController
-else:CONFIG(release, debug|release): LIBS += -L/home/emre/qtprojects/UpdateController/build-UpdateController-Desktop_Qt_6_4_3_GCC_64bit-Release/release/static -lUpdateController
-}
+# UpdateController kaynakları depoda, kütüphane olarak ayrıca derlenmez
+INCLUDEPATH += updatecontroller
+HEADERS += updatecontroller/updatecontroller.h updatecontroller/httpmanager.h
+SOURCES += updatecontroller/updatecontroller.cpp updatecontroller/httpmanager.cpp
 
 win32 {
 INCLUDEPATH += "C:\\Users\\Emre ATAKLI\\Documents\\qt\\SingleApplication\\include"

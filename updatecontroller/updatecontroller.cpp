@@ -1,7 +1,10 @@
 #include "updatecontroller.h"
 #include "httpmanager.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
+#include <QFileInfo>
 #include <QMessageBox>
 #include <fstream>
 #include <QFile>
@@ -74,12 +77,23 @@ void UpdateController::isNewVersionAvailable(bool tellIsUptodate)
 			return;
 		}
 //            https://github.com/atakli/EtkinlikKayit/releases/latest/download/EtkinlikKayit.zip
-        QString url = loadDoc["assets"][0]["browser_download_url"].toString();
-        qDebug() << "download url:" << url;
-        if (!osName.isEmpty())
+        // Release'te her sistemin paketi var (.exe, .deb); sıraya değil uzantıya bakılır
+        const QString uzanti = "." + QFileInfo(downloadFileName).suffix();
+        QString url;
+        for (const auto& dosya : loadDoc["assets"].toArray())
         {
-            if (!url.endsWith(osName + ".zip", Qt::CaseInsensitive))
-                url = loadDoc["assets"][1]["browser_download_url"].toString();
+            const QString adres = dosya.toObject()["browser_download_url"].toString();
+            if (adres.endsWith(uzanti, Qt::CaseInsensitive))
+            {
+                url = adres;
+                break;
+            }
+        }
+        qDebug() << "download url:" << url;
+        if (url.isEmpty())
+        {
+            QMessageBox::warning(nullptr, appName, "Yeni sürümde bu sistem için paket (" + uzanti + ") bulunamadı.");
+            return;
         }
         httpManager->downloadSynchronous(downloadFileName, url, true); // ismi PrayerReminder.zip'dan başka bişey olursa diye // TODO: 0'da sıkıntı olabilir
 //        QString url = "https://github.com/atakli/PrayerReminder-Desktop/releases/latest/download/PrayerReminder-" + osName + ".zip";

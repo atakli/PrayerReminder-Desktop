@@ -1,46 +1,65 @@
 #!/bin/bash
-# Linux kurulumu ve güncellemesi.
-#   guncelle.sh kontrol      depoda yeni sürüm var mı? (10: var, 0: güncel, diğer: hata)
-#   guncelle.sh kur          son sürümü çek, derle, kur, programı yeniden başlat
-#   guncelle.sh kur --yerel  çekmeden, eldeki kaynağı derleyip kur
+# Linux kurulumu ve güncellemesi. GitHub'daki son release'in .deb paketini kullanır.
+#   guncelle.sh kontrol          yeni release var mı? (10: var, 0: güncel, diğer: hata)
+#   guncelle.sh kur [paket.deb]  son release'i (ya da verilen paketi) kur, programı yeniden başlat
 set -euo pipefail
 
-DAL=linux
-HEDEF=${HEDEF:-$HOME/.local/opt/prayer-reminder}
+API=${API:-https://api.github.com/repos/atakli/PrayerReminder-Desktop/releases/latest}
 GUNLUK=$HOME/.namazVaktiHatirlatici/guncelleme.log
+# Kurulu programın yanından çalışıyorsa orayı günceller, yoksa ev klasörüne kurar
 burasi=$(dirname "$(readlink -f "$0")")
-if [ -f "$burasi/linux.pro" ]; then KAYNAK=$burasi; else KAYNAK=$(cat "$burasi/kaynak.txt"); fi
-cd "$KAYNAK"
+if [ -x "$burasi/prayerReminder" ]; then HEDEF=$burasi; else HEDEF=${HEDEF:-$HOME/.local/opt/prayer-reminder}; fi
 
-cek() { GIT_TERMINAL_PROMPT=0 timeout 60 git fetch -q origin "+refs/heads/$DAL:refs/remotes/origin/$DAL"; }
+release() { curl -fsSL --max-time 60 "$API"; }
+# "v1.8.10-Linux" -> "1.8.10"
+numara() { sed 's/^v//; s/-.*//' <<< "$1"; }
 
 kontrol() {
-    cek
-    kurulu=$(cat "$HEDEF/commit.txt" 2>/dev/null || echo yok)
-    # depodaki son commit kurulu olanda zaten varsa güncel
-    git merge-base --is-ancestor "origin/$DAL" "$kurulu" 2>/dev/null || exit 10
+    json=$(release)
+    son=$(numara "$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' <<< "$json" | head -1)")
+    [ -n "$son" ] || { echo "Release bilgisi okunamadı" >&2; exit 1; }
+    kurulu=$(numara "$(cat "$HEDEF/version.txt" 2>/dev/null || echo 0)")
+    [ "$son" != "$kurulu" ] || exit 0
+    [ "$(printf '%s\n' "$son" "$kurulu" | sort -V | tail -1)" = "$son" ] || exit 0
+    # .deb henüz yüklenmemişse haber verme
+    grep -q '"browser_download_url": *"[^"]*\.deb"' <<< "$json" || exit 0
+    exit 10
 }
 
 kur() {
-    if [ "${1:-}" != --yerel ]; then
-        cek
-        [ "$(git branch --show-current)" = "$DAL" ] || { echo "Depo '$DAL' dalında değil: $KAYNAK"; return 1; }
-        git merge -q --ff-only "origin/$DAL"
+    gecici=$(mktemp -d)
+    trap 'rm -rf "$gecici"' EXIT
+    paket=${1:-}
+    if [ -z "$paket" ]; then
+        json=$(release)
+        adres=$(sed -n 's/.*"browser_download_url": *"\([^"]*\.deb\)".*/\1/p' <<< "$json" | head -1)
+        [ -n "$adres" ] || { echo "Son release'te .deb yok"; return 1; }
+        paket=$gecici/paket.deb
+        curl -fSL --no-progress-meter --max-time 600 -o "$paket" "$adres"
     fi
-    mkdir -p build "$HEDEF"
-    (cd build && qmake6 ../linux.pro && make -j"$(nproc)")
-    # buraya ancak derleme başarılıysa gelinir; çalışan sürüm o ana kadar değişmez
-    cp -r namazVakitFiles/. icon.png "$HEDEF/"
-    sed -i 's/-Windows/-Linux/' "$HEDEF/version.txt"
-    install -m755 build/prayerReminder guncelle.sh "$HEDEF/"
-    echo "$KAYNAK" > "$HEDEF/kaynak.txt"
-    git rev-parse HEAD > "$HEDEF/commit.txt"
+    # paket bozuksa burada durur; kurulu sürüme dokunulmaz
+    dpkg-deb -x "$paket" "$gecici/ic"
+    ic=$gecici/ic/opt/prayer-reminder
+    eksik=$(ldd "$ic/prayerReminder" | grep 'not found' || true)
+    [ -z "$eksik" ] || { echo "Eksik kütüphane: $eksik"; return 1; }
+
+    if [ "$HEDEF" = /opt/prayer-reminder ]; then
+        # apt ile kurulmuş: paket yöneticisi güncellesin (parola sorar)
+        chmod -R a+rX "$gecici"
+        pkexec apt-get install -y "$(readlink -f "$paket")"
+    else
+        mkdir -p "$HEDEF"
+        # çalışan dosyaların üzerine yazmamak için eskisi silinip konur
+        cp -r --remove-destination "$ic/." "$HEDEF/"
+    fi
 
     pkill -u "$USER" -x prayerReminder || true
     for _ in $(seq 50); do pgrep -u "$USER" -x prayerReminder >/dev/null || break; sleep 0.1; done
     setsid -f "$HEDEF/prayerReminder" </dev/null >/dev/null 2>&1
 }
 
+# Betik çalışırken kendi dosyası değişebilir; bash sonunu yeniden okumasın diye tek blokta biter
+{
 case "${1:-}" in
     kontrol) kontrol ;;
     kur)
@@ -55,5 +74,7 @@ case "${1:-}" in
         fi
         notify-send "Namaz Vakti Hatırlatıcı" "Güncellendi: $(cat "$HEDEF/version.txt")" 2>/dev/null || true
         ;;
-    *) sed -n '2,5p' "$0"; exit 2 ;;
+    *) sed -n '2,4p' "$0"; exit 2 ;;
 esac
+exit
+}

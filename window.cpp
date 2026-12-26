@@ -297,12 +297,12 @@ void Window::vakitleriIndir(const QString& ilce, bool elle, bool yedekKaynak)
 void Window::surumKontrol(bool elle)
 {
 #ifdef Q_OS_LINUX
-    // Linux'ta hazir paket yok: guncelle.sh depodaki linux dalina bakar, istenirse derleyip kurar ve programi yeniden baslatir
+    // guncelle.sh GitHub'daki son release'e bakar, istenirse .deb'i indirip kurar ve programi yeniden baslatir
     const QString betik = exePath + "/guncelle.sh";
     if (!QFileInfo::exists(betik))
     {
         if (elle)
-            bilgiVer(QMessageBox::Warning, betik + " bulunamadı. Programı depodaki guncelle.sh ile kurun.");
+            bilgiVer(QMessageBox::Warning, betik + " bulunamadı. Programı release sayfasındaki .deb ile yeniden kurun.");
         return;
     }
     auto* p = new QProcess(this);
